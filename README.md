@@ -106,7 +106,8 @@ tests/                      Pruebas unitarias (vitest)
 - Con sesión, cada perfil se copia a la tabla `invrs_user_state(user_id, key, value jsonb, updated_at)` de Supabase, protegida con RLS: cada usuario solo puede leer y escribir sus filas. Lógica en `src/store/cloud.ts`; la última escritura gana y los demás dispositivos traen los cambios al abrir la app o cada 30 s.
 - La URL y la clave publicable de Supabase están en `src/lib/supabase.ts` (son públicas por diseño) y se pueden reemplazar con `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
 - Las claves de Binance **nunca** se suben: se quedan en cada dispositivo.
-- Para que órdenes límite/stop y alertas se ejecuten con la app cerrada, el siguiente paso sería mover `processOrders` (función pura) a un job del servidor.
+- **Notificaciones push** (`supabase/functions/invrs-push`): cada minuto `pg_cron` llama a la función, que lee las alertas y órdenes pendientes de los usuarios con dispositivos suscritos, consulta precios (Binance y Yahoo) y manda Web Push (VAPID) aunque la app esté cerrada. En iPhone requiere instalar la app en la pantalla de inicio (iOS 16.4+). Las órdenes se *avisan* desde el servidor pero se *ejecutan* en el demo al abrir la app.
+- Esquema SQL de referencia en `supabase/migrations/`.
 
 ## Aviso
 

@@ -4,6 +4,7 @@ import type { User } from "@supabase/supabase-js";
 import { STATE_TABLE, supabase } from "@/lib/supabase";
 import { getActiveProfile, listProfiles, onLocalWrite, saveProfiles } from "@/lib/storage";
 import { usePortfolio } from "./portfolio";
+import { registerSW } from "@/lib/push";
 
 /**
  * Cloud sync: when signed in, the demo account of each profile (localStorage key
@@ -123,6 +124,7 @@ let started = false;
 export function startCloud() {
   if (started || typeof window === "undefined") return;
   started = true;
+  void registerSW().catch(() => {});
   const sb = supabase();
 
   let linkedFor: string | null = null;

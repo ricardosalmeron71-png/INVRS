@@ -14,6 +14,7 @@ import {
   type Side,
 } from "@/lib/trading";
 import { profileStorage } from "@/lib/storage";
+import { showLocal } from "@/lib/push";
 
 export interface Settings {
   initialCash: number;
@@ -41,6 +42,8 @@ export interface Notice {
   kind: "fill" | "alert" | "error" | "info";
   time: number;
   read: boolean;
+  /** Same tag as the server push, so the phone shows one notification, not two. */
+  tag?: string;
 }
 
 export interface PlaceOrderInput {
@@ -108,7 +111,7 @@ function fillNotice(e: FillEvent): Omit<Notice, "id" | "time" | "read"> {
   if (e.error) return { kind: "error", title: `Orden cancelada: ${what}`, body: e.error };
   const t = e.trade!;
   const pnl = t.realizedUsd != null ? ` · Resultado ${t.realizedUsd >= 0 ? "+" : ""}$${t.realizedUsd.toFixed(2)}` : "";
-  return { kind: "fill", title: `Orden ejecutada: ${what}`, body: `${t.qty.toPrecision(6)} @ ${t.price}${pnl}` };
+  return { kind: "fill", tag: `order:${o.id}`, title: `Orden ejecutada: ${what}`, body: `${t.qty.toPrecision(6)} @ ${t.price}${pnl}` };
 }
 
 export const usePortfolio = create<PortfolioState>()(
@@ -179,6 +182,7 @@ export const usePortfolio = create<PortfolioState>()(
           hits.forEach((a) =>
             get().notify({
               kind: "alert",
+              tag: `alert:${a.id}`,
               title: `Alerta: ${a.symbol} ${a.condition === "above" ? "subió a" : "bajó a"} ${price}`,
               body: `Tu alerta era ${a.condition === "above" ? "≥" : "≤"} ${a.price}`,
             }),
@@ -216,11 +220,7 @@ export const usePortfolio = create<PortfolioState>()(
             Notification.permission === "granted" &&
             document.hidden
           ) {
-            try {
-              new Notification(n.title, { body: n.body, icon: "/icon.svg" });
-            } catch {
-              /* some mobile browsers only allow notifications from a service worker */
-            }
+            void showLocal(n.title, n.body, n.tag);
           }
         }
       },

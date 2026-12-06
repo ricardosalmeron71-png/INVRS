@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Cloud, CloudOff, LogOut, RefreshCw } from "lucide-react";
 import { pull, signIn, signOut, signUp, useCloud } from "@/store/cloud";
 import { timeAgo } from "@/lib/format";
+import { PushCard } from "@/components/PushCard";
 import { Button, Card, ErrorNote, Input, PageHeader, Segmented, Spinner } from "@/components/ui";
 
 export default function AccountPage() {
@@ -50,6 +51,9 @@ export default function AccountPage() {
       ) : (
         <AuthForm />
       )}
+      <div className="mt-4">
+        <PushCard />
+      </div>
     </div>
   );
 }
