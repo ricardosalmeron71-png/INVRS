@@ -4,6 +4,7 @@ import { Download, Upload, UserPlus } from "lucide-react";
 import { usePortfolio } from "@/store/portfolio";
 import { deleteProfile, getActiveProfile, listProfiles, setActiveProfile } from "@/lib/storage";
 import { fmtMoney } from "@/lib/format";
+import { deleteRemoteProfile } from "@/store/cloud";
 import { Button, Card, Disclaimer, ErrorNote, Input, PageHeader, cx } from "@/components/ui";
 
 export default function SettingsPage() {
@@ -138,6 +139,7 @@ export default function SettingsPage() {
                       onClick={() => {
                         if (!confirm(`¿Eliminar el perfil "${p}" y todos sus datos?`)) return;
                         deleteProfile(p);
+                        void deleteRemoteProfile(p);
                         if (p === active) window.location.href = "/";
                         else setProfiles(listProfiles());
                       }}

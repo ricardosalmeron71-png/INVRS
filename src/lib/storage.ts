@@ -16,10 +16,21 @@ const PROFILE_KEY = "invrs:active-profile";
 const PROFILES_KEY = "invrs:profiles";
 export const DEFAULT_PROFILE = "Principal";
 
+type WriteListener = (key: string, value: string) => void;
+const writeListeners = new Set<WriteListener>();
+/** Notified after every app write (used by cloud sync). Returns an unsubscribe function. */
+export function onLocalWrite(fn: WriteListener) {
+  writeListeners.add(fn);
+  return () => void writeListeners.delete(fn);
+}
+
 const backend: StateStorage = {
   getItem: (k) => (typeof window === "undefined" ? null : window.localStorage.getItem(k)),
   setItem: (k, v) => {
-    if (typeof window !== "undefined") window.localStorage.setItem(k, v);
+    if (typeof window === "undefined") return;
+    const prev = window.localStorage.getItem(k);
+    window.localStorage.setItem(k, v);
+    if (prev !== v) writeListeners.forEach((fn) => fn(k, v));
   },
   removeItem: (k) => {
     if (typeof window !== "undefined") window.localStorage.removeItem(k);

@@ -16,6 +16,8 @@ import {
   Settings,
   Star,
   Menu,
+  Cloud,
+  CloudOff,
   X,
 } from "lucide-react";
 import { MARKETS } from "@/lib/markets";
@@ -26,6 +28,7 @@ import { usePortfolioValue } from "@/hooks/usePortfolioValue";
 import { LiveEngine } from "./LiveEngine";
 import { SearchPalette } from "./SearchPalette";
 import { Toaster } from "./Toaster";
+import { startCloud, useCloud } from "@/store/cloud";
 import { cx, Spinner } from "./ui";
 
 const NAV = [
@@ -37,6 +40,7 @@ const NAV = [
   { href: "/noticias", label: "Noticias", icon: Newspaper },
   { href: "/backtest", label: "Backtest / ¿Qué pasaría si…?", short: "Backtest", icon: FlaskConical },
   { href: "/seguimiento", label: "Watchlist y alertas", short: "Watchlist", icon: Star },
+  { href: "/cuenta", label: "Cuenta y sincronización", short: "Cuenta", icon: Cloud },
   { href: "/configuracion", label: "Configuración", icon: Settings },
 ];
 
@@ -61,6 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       }
     };
     window.addEventListener("keydown", h);
+    startCloud();
     setHydrated(true);
     return () => window.removeEventListener("keydown", h);
   }, []);
@@ -128,6 +133,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
           <div className="ml-auto flex items-center gap-2">
             <LiveDot />
+            {hydrated && <CloudButton />}
             {hydrated && <Bellbutton open={bellOpen} setOpen={setBellOpen} />}
             <Link href="/configuracion" className="rounded-lg p-2 text-muted hover:bg-panel md:hidden" aria-label="Configuración">
               <Settings className="h-5 w-5" />
@@ -290,5 +296,23 @@ function Bellbutton({ open, setOpen }: { open: boolean; setOpen: (v: boolean) =>
         </div>
       )}
     </div>
+  );
+}
+
+function CloudButton() {
+  const { user, status } = useCloud();
+  const Icon = user ? Cloud : CloudOff;
+  return (
+    <Link
+      href="/cuenta"
+      className={cx(
+        "rounded-lg p-2 hover:bg-panel",
+        !user ? "text-muted" : status === "error" ? "text-rose-400" : status === "syncing" ? "animate-pulse text-accent" : "text-accent",
+      )}
+      aria-label={user ? "Cuenta sincronizada" : "Iniciar sesión para sincronizar"}
+      title={user ? `Sincronizado (${user.email})` : "Inicia sesión para ver tus datos en cualquier dispositivo"}
+    >
+      <Icon className="h-5 w-5" />
+    </Link>
   );
 }

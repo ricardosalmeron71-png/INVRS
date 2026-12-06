@@ -21,6 +21,7 @@ Funciona en computadora y celular (se puede instalar como app desde el navegador
 | `/binance` | **Tu cuenta real de Binance (solo lectura)**: saldo total en USD y MXN, Spot + Funding + Earn, precio promedio de compra y ganancia por moneda, valor de los últimos 30 días, operaciones, depósitos/retiros y órdenes abiertas |
 | `/noticias` | Noticias por sección (EE. UU., cripto, México, tecnología, materias primas, divisas) y de tus activos |
 | `/seguimiento` | Watchlist y alertas de precio (con notificaciones del navegador) |
+| `/cuenta` | **Inicia sesión** (correo y contraseña) para ver tus datos en cualquier dispositivo |
 | `/configuracion` | Comisión, tasa libre de riesgo, reiniciar cuenta con el capital que quieras, **perfiles**, respaldo/importación JSON |
 
 Búsqueda global con **Ctrl/⌘ + K**: cualquier acción, cripto, ETF, índice, divisa o materia prima del mundo.
@@ -99,13 +100,13 @@ src/
 tests/                      Pruebas unitarias (vitest)
 ```
 
-### Hacerla multiusuario (siguiente paso)
+### Cuentas y sincronización (Supabase)
 
-Hoy los datos viven en el navegador (`localStorage`), separados por **perfil**. Para cuentas con login y sincronización entre dispositivos:
-
-1. Agregar autenticación (por ejemplo Supabase Auth, NextAuth o Clerk).
-2. Cambiar el `backend` de `src/lib/storage.ts` por uno que lea y escriba el mismo JSON en una tabla `user_state(user_id, key, value jsonb)`, usando el id del usuario en vez del nombre del perfil.
-3. Para que las órdenes límite/stop y las alertas se ejecuten con la app cerrada, mover `processOrders` (que ya es una función pura) a un job del servidor.
+- Sin sesión, todo vive en el navegador (`localStorage`), separado por **perfil**.
+- Con sesión, cada perfil se copia a la tabla `invrs_user_state(user_id, key, value jsonb, updated_at)` de Supabase, protegida con RLS: cada usuario solo puede leer y escribir sus filas. Lógica en `src/store/cloud.ts`; la última escritura gana y los demás dispositivos traen los cambios al abrir la app o cada 30 s.
+- La URL y la clave publicable de Supabase están en `src/lib/supabase.ts` (son públicas por diseño) y se pueden reemplazar con `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+- Las claves de Binance **nunca** se suben: se quedan en cada dispositivo.
+- Para que órdenes límite/stop y alertas se ejecuten con la app cerrada, el siguiente paso sería mover `processOrders` (función pura) a un job del servidor.
 
 ## Aviso
 
