@@ -1,0 +1,102 @@
+# INVRS · Análisis de inversiones y portafolio demo
+
+App web para **analizar mercados con datos reales en tiempo real** y **practicar inversiones con dinero ficticio**.
+Funciona en computadora y celular (se puede instalar como app desde el navegador).
+
+- **Gratis y sin cuentas:** no necesita claves de API ni registro.
+- **Cripto en tiempo real** (tick a tick) vía WebSocket público de Binance.
+- **Acciones, ETFs, índices, divisas, materias primas y bonos** de todo el mundo vía Yahoo Finance, actualizados cada 5 s.
+
+## Pantallas
+
+| Ruta | Qué hay |
+|---|---|
+| `/` Inicio | Cinta de índices (S&P 500, Nasdaq, Dow, IPC, BTC, ETH, oro, petróleo, USD/MXN, EUR/USD), resumen del portafolio, ganadores/perdedores (cripto, EE. UU., México), cripto en vivo, watchlist |
+| `/mercados` | Vista general de los 11 mercados |
+| `/mercados/[mercado]` | Una pantalla por mercado: **cripto (top 25/50/100), EE. UU., México (BMV), Europa, Asia, LatAm, ETFs, índices, forex, materias primas, bonos**. Tabla ordenable con precio en vivo, cambio, rango del día, volumen, capitalización y minigráfica de 5 días, o **mapa de calor**. Mejores y peores del día |
+| `/activo/cripto/BTCUSDT`, `/activo/bolsa/AAPL` | Detalle de cualquier activo: gráfico de velas/línea (1D a MAX) con **SMA 20/50/200, EMA 21, Bollinger, volumen, RSI y MACD**; tus compras/ventas marcadas en el gráfico; **análisis técnico** con puntaje compra/venta; rendimiento por periodo; estadísticas clave y **fundamentales** (P/E, EPS, beta, dividendo, márgenes, ROE, deuda, precio objetivo y consenso de analistas); perfil; **noticias**; panel para **operar en demo**; alertas de precio |
+| `/portafolio` | Valor total (también en MXN), ganancia total/hoy, P/L realizado y no realizado, comisiones, gráfico de valor, **comparación vs. S&P 500 y Bitcoin**, gráfico de caídas, posiciones, distribución por activo y por mercado, **métricas de riesgo** (CAGR, volatilidad, Sharpe, Sortino, máxima caída…), estadísticas de operaciones (tasa de acierto, factor de beneficio…) y diversificación |
+| `/ordenes` | Órdenes pendientes (límite, stop, take profit / stop loss) e historial completo exportable a CSV |
+| `/backtest` | **"¿Qué pasaría si…?"**: invierte X en cualquier activo desde una fecha con 4 estrategias (comprar y mantener, DCA mensual, cruce de medias, RSI) contra comprar y mantener y el S&P 500. **Comparador** de hasta 6 activos |
+| `/seguimiento` | Watchlist y alertas de precio (con notificaciones del navegador) |
+| `/configuracion` | Comisión, tasa libre de riesgo, reiniciar cuenta con el capital que quieras, **perfiles**, respaldo/importación JSON |
+
+Búsqueda global con **Ctrl/⌘ + K**: cualquier acción, cripto, ETF, índice, divisa o materia prima del mundo.
+
+## Simulador demo
+
+- Arranca con **$10,000 USD ficticios** (configurable).
+- Órdenes **a mercado, límite y stop**, con **take profit / stop loss** opcionales (OCO: si se ejecuta uno se cancela el otro).
+- Compras fraccionadas, monto en USD o en unidades, comisión configurable (0.1 % por defecto).
+- Activos en otras monedas (MXN, EUR, JPY…) se convierten a USD con el **tipo de cambio en vivo**.
+- Las órdenes pendientes y alertas se vigilan **mientras la app esté abierta** en alguna pestaña.
+
+## Ejecutar
+
+Requiere Node.js 20+.
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Abre http://localhost:3000.
+
+Producción:
+
+```bash
+npm run build && npm start
+```
+
+Pruebas y chequeos:
+
+```bash
+npm test && npm run typecheck && npm run lint
+```
+
+## Publicarla en internet
+
+Es una app Next.js estándar: la parte de servidor solo reenvía las consultas a Yahoo Finance, porque Yahoo no permite llamadas directas desde el navegador. Opciones gratuitas:
+
+- **Vercel**: importa este repositorio desde vercel.com. No necesita variables de entorno.
+- **Render, Railway o cualquier servidor con Node**: `npm run build` y `npm start`.
+
+Una vez publicada, ábrela en el celular y usa **"Agregar a pantalla de inicio"**.
+
+## Arquitectura
+
+```
+src/
+  app/                      Pantallas (App Router) y API
+    api/{quotes,chart,spark,summary,search,news}   Proxy con caché hacia Yahoo Finance
+  lib/
+    server/yahoo.ts         Cliente Yahoo (cookie/crumb, caché, normalización)
+    binance.ts              Cliente Binance (REST + WebSocket, sin clave)
+    data.ts                 Carga unificada de velas, cotizaciones, búsqueda y noticias
+    indicators.ts           SMA, EMA, RSI, MACD, Bollinger, ATR
+    analytics.ts            Métricas de rendimiento/riesgo y resumen técnico
+    backtest.ts             Motor de backtest diario
+    trading.ts              Motor puro del simulador (ejecución, órdenes, OCO, P/L)
+    storage.ts              Capa de almacenamiento por perfil
+    markets.ts              Catálogo de mercados y símbolos
+  store/
+    prices.ts               Motor de precios en vivo (suscripciones con conteo de referencias)
+    portfolio.ts            Estado de la cuenta demo (persistente)
+  components/               UI, gráficos (lightweight-charts + recharts), panel de operación
+tests/                      Pruebas unitarias (vitest)
+```
+
+### Hacerla multiusuario (siguiente paso)
+
+Hoy los datos viven en el navegador (`localStorage`), separados por **perfil**. Para cuentas con login y sincronización entre dispositivos:
+
+1. Agregar autenticación (por ejemplo Supabase Auth, NextAuth o Clerk).
+2. Cambiar el `backend` de `src/lib/storage.ts` por uno que lea y escriba el mismo JSON en una tabla `user_state(user_id, key, value jsonb)`, usando el id del usuario en vez del nombre del perfil.
+3. Para que las órdenes límite/stop y las alertas se ejecuten con la app cerrada, mover `processOrders` (que ya es una función pura) a un job del servidor.
+
+## Aviso
+
+Simulador educativo con dinero ficticio. Los datos provienen de fuentes públicas gratuitas y pueden tener retrasos o errores. Nada en esta app es asesoría financiera.
