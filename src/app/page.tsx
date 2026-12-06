@@ -39,7 +39,7 @@ export default function Home() {
   return (
     <div className="space-y-4">
       {/* Ticker strip */}
-      <div className="scrollbar-thin -mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
+      <div className="scrollbar-none -mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
         {HOME_TICKERS.map((t) => {
           const q = quotes[`${t.source}:${t.symbol}`];
           return (
@@ -57,8 +57,8 @@ export default function Home() {
         <Card title="Accesos rápidos">
           <div className="grid grid-cols-2 gap-2">
             {MARKETS.map((m) => (
-              <Link key={m.slug} href={`/mercados/${m.slug}`} className="rounded-lg border border-line px-3 py-2 text-sm hover:border-accent hover:bg-accent/5">
-                {m.name}
+              <Link key={m.slug} href={`/mercados/${m.slug}`} className="flex items-center truncate rounded-lg border border-line px-3 py-2 text-sm hover:border-accent hover:bg-accent/5">
+                {m.short === "Commodities" ? "Materias primas" : m.short}
               </Link>
             ))}
           </div>
@@ -95,6 +95,7 @@ function PortfolioSummary() {
   const pv = usePortfolioValue();
   const initial = usePortfolio((s) => s.settings.initialCash);
   const equity = usePortfolio((s) => s.equity);
+  const hasTrades = usePortfolio((s) => s.trades.length > 0);
   const pnl = pv.equity - initial;
   const pts = useMemo(() => [...equity, ...(pv.ready ? [{ t: Date.now(), v: pv.equity }] : [])], [equity, pv.equity, pv.ready]);
   return (
@@ -122,7 +123,7 @@ function PortfolioSummary() {
           <div>{pv.rows.length}</div>
         </div>
       </div>
-      {pts.length > 2 ? (
+      {hasTrades && pts.length > 2 ? (
         <div className="mt-3">
           <TimeChart area height={160} series={[{ name: "Valor", color: pnl >= 0 ? "#10b981" : "#f43f5e", data: pts }]} format={(v) => fmtMoney(v, "USD", 0)} />
         </div>

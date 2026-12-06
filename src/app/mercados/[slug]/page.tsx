@@ -87,7 +87,7 @@ export default function MarketPage() {
 
   return (
     <div>
-      <div className="scrollbar-thin -mx-3 mb-4 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
+      <div className="scrollbar-none -mx-3 mb-4 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
         {MARKETS.map((m) => (
           <Link
             key={m.slug}
