@@ -14,6 +14,7 @@ import { fxSymbol, fxToUsd, useLiveQuotes } from "@/store/prices";
 import { usePortfolio } from "@/store/portfolio";
 import { DEFAULT_CHART_OPTIONS, PriceChart, type ChartOptions } from "@/components/PriceChart";
 import { TradePanel } from "@/components/TradePanel";
+import { NewsList } from "@/components/NewsList";
 import { WatchButton } from "@/components/MarketTable";
 import { AssetBadge, Button, Card, Disclaimer, ErrorNote, FlashNumber, Input, Segmented, Spinner, cx } from "@/components/ui";
 
@@ -72,8 +73,8 @@ export default function AssetPage() {
       .then((d) => alive && setDaily(d.candles))
       .catch(() => alive && setDaily([]));
     if (source === "yahoo") loadSummary(symbol).then((s) => alive && setSummary(s)).catch(() => {});
-    const q = source === "crypto" ? `${cryptoName(symbol)} crypto` : symbol;
-    loadNews(q).then((n) => alive && setNews(n)).catch(() => alive && setNews([]));
+    const newsQuery = source === "crypto" ? { symbol: cryptoBase(symbol), crypto: true, name: cryptoName(symbol) } : { symbol };
+    loadNews(newsQuery).then((n) => alive && setNews(n)).catch(() => alive && setNews([]));
     return () => {
       alive = false;
     };
@@ -336,30 +337,7 @@ function StatsCard({
 function NewsCard({ news }: { news: NewsItem[] | null }) {
   return (
     <Card title="Noticias">
-      {news === null ? (
-        <Spinner />
-      ) : !news.length ? (
-        <div className="text-sm text-muted">Sin noticias recientes.</div>
-      ) : (
-        <ul className="divide-y divide-line/60">
-          {news.map((n) => (
-            <li key={n.link}>
-              <a href={n.link} target="_blank" rel="noreferrer" className="flex gap-3 py-2.5 hover:opacity-80">
-                {n.thumbnail && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={n.thumbnail} alt="" className="h-14 w-20 shrink-0 rounded object-cover" loading="lazy" />
-                )}
-                <div className="min-w-0">
-                  <div className="line-clamp-2 text-sm">{n.title}</div>
-                  <div className="mt-1 text-xs text-muted">
-                    {n.publisher} · {timeAgo(n.time)}
-                  </div>
-                </div>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
+      <NewsList news={news} limit={12} />
     </Card>
   );
 }

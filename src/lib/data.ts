@@ -116,8 +116,16 @@ export async function loadSummary(symbol: string) {
   return j.summary;
 }
 
-export async function loadNews(q: string): Promise<NewsItem[]> {
-  const j = await getJson<{ news: NewsItem[] }>(`/api/news?q=${encodeURIComponent(q)}`);
+export async function loadNews(opts: { symbol: string; crypto?: boolean; name?: string } | { section: string } | { symbols: string[] }): Promise<NewsItem[]> {
+  const q = new URLSearchParams();
+  if ("section" in opts) q.set("section", opts.section);
+  else if ("symbols" in opts) q.set("symbols", opts.symbols.join(","));
+  else {
+    q.set("symbol", opts.symbol);
+    if (opts.crypto) q.set("crypto", "1");
+    if (opts.name) q.set("name", opts.name);
+  }
+  const j = await getJson<{ news: NewsItem[] }>(`/api/news?${q}`);
   return j.news;
 }
 

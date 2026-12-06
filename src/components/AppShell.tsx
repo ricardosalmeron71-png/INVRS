@@ -9,10 +9,14 @@ import {
   FlaskConical,
   Globe2,
   LayoutDashboard,
+  Newspaper,
+  Wallet,
   ListOrdered,
   Search,
   Settings,
   Star,
+  Menu,
+  X,
 } from "lucide-react";
 import { MARKETS } from "@/lib/markets";
 import { fmtMoney, timeAgo } from "@/lib/format";
@@ -29,12 +33,14 @@ const NAV = [
   { href: "/mercados", label: "Mercados", icon: Globe2 },
   { href: "/portafolio", label: "Portafolio demo", short: "Portafolio", icon: BriefcaseBusiness },
   { href: "/ordenes", label: "Órdenes e historial", short: "Órdenes", icon: ListOrdered },
+  { href: "/binance", label: "Mi Binance (real)", short: "Binance", icon: Wallet },
+  { href: "/noticias", label: "Noticias", icon: Newspaper },
   { href: "/backtest", label: "Backtest / ¿Qué pasaría si…?", short: "Backtest", icon: FlaskConical },
   { href: "/seguimiento", label: "Watchlist y alertas", short: "Watchlist", icon: Star },
   { href: "/configuracion", label: "Configuración", icon: Settings },
 ];
 
-const MOBILE = ["/", "/mercados", "/portafolio", "/backtest", "/seguimiento"];
+const MOBILE = ["/", "/mercados", "/portafolio", "/noticias"];
 
 function isActive(path: string, href: string) {
   return href === "/" ? path === "/" : path.startsWith(href);
@@ -44,6 +50,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const [searchOpen, setSearchOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -146,7 +153,50 @@ export function AppShell({ children }: { children: ReactNode }) {
             {n.short ?? n.label}
           </Link>
         ))}
+        <button
+          onClick={() => setMoreOpen(true)}
+          className={cx(
+            "flex flex-col items-center gap-0.5 py-2 text-[10px]",
+            NAV.some((n) => !MOBILE.includes(n.href) && isActive(path, n.href)) ? "text-accent" : "text-muted",
+          )}
+        >
+          <Menu className="h-5 w-5" />
+          Más
+        </button>
       </nav>
+
+      {moreOpen && (
+        <div className="fixed inset-0 z-50 md:hidden" onClick={() => setMoreOpen(false)}>
+          <div className="absolute inset-0 bg-black/60" />
+          <div
+            className="absolute inset-x-0 bottom-0 rounded-t-2xl border-t border-line bg-panel p-3 pb-[calc(env(safe-area-inset-bottom)+12px)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-2 flex items-center justify-between px-2">
+              <span className="text-sm font-semibold">Más secciones</span>
+              <button onClick={() => setMoreOpen(false)} className="rounded p-1 text-muted" aria-label="Cerrar">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {NAV.filter((n) => !MOBILE.includes(n.href)).map((n) => (
+                <Link
+                  key={n.href}
+                  href={n.href}
+                  onClick={() => setMoreOpen(false)}
+                  className={cx(
+                    "flex items-center gap-2 rounded-lg border border-line px-3 py-3 text-sm",
+                    isActive(path, n.href) ? "border-accent/60 text-accent" : "text-zinc-200",
+                  )}
+                >
+                  <n.icon className="h-5 w-5 shrink-0" />
+                  {n.short ?? n.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
       {hydrated && <LiveEngine />}

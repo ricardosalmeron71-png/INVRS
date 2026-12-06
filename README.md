@@ -18,6 +18,8 @@ Funciona en computadora y celular (se puede instalar como app desde el navegador
 | `/portafolio` | Valor total (también en MXN), ganancia total/hoy, P/L realizado y no realizado, comisiones, gráfico de valor, **comparación vs. S&P 500 y Bitcoin**, gráfico de caídas, posiciones, distribución por activo y por mercado, **métricas de riesgo** (CAGR, volatilidad, Sharpe, Sortino, máxima caída…), estadísticas de operaciones (tasa de acierto, factor de beneficio…) y diversificación |
 | `/ordenes` | Órdenes pendientes (límite, stop, take profit / stop loss) e historial completo exportable a CSV |
 | `/backtest` | **"¿Qué pasaría si…?"**: invierte X en cualquier activo desde una fecha con 4 estrategias (comprar y mantener, DCA mensual, cruce de medias, RSI) contra comprar y mantener y el S&P 500. **Comparador** de hasta 6 activos |
+| `/binance` | **Tu cuenta real de Binance (solo lectura)**: saldo total en USD y MXN, Spot + Funding + Earn, precio promedio de compra y ganancia por moneda, valor de los últimos 30 días, operaciones, depósitos/retiros y órdenes abiertas |
+| `/noticias` | Noticias por sección (EE. UU., cripto, México, tecnología, materias primas, divisas) y de tus activos |
 | `/seguimiento` | Watchlist y alertas de precio (con notificaciones del navegador) |
 | `/configuracion` | Comisión, tasa libre de riesgo, reiniciar cuenta con el capital que quieras, **perfiles**, respaldo/importación JSON |
 
@@ -30,6 +32,14 @@ Búsqueda global con **Ctrl/⌘ + K**: cualquier acción, cripto, ETF, índice, 
 - Compras fraccionadas, monto en USD o en unidades, comisión configurable (0.1 % por defecto).
 - Activos en otras monedas (MXN, EUR, JPY…) se convierten a USD con el **tipo de cambio en vivo**.
 - Las órdenes pendientes y alertas se vigilan **mientras la app esté abierta** en alguna pestaña.
+
+## Conectar Binance (solo lectura)
+
+- Crea en Binance una API key con **solo "Habilitar lectura"**; la app rechaza claves con permiso de operar o retirar.
+- La Secret Key **nunca sale del navegador**: cada consulta se firma localmente (HMAC-SHA256) y el servidor (`/api/binance`) solo la reenvía a Binance, con una lista fija de consultas de lectura.
+- **Binance bloquea servidores de EE. UU.** (error 451). Netlify gratis corre en EE. UU., así que ahí no funciona. Funciona si:
+  - la ejecutas en tu computadora (`npm run dev`) desde México, o
+  - la publicas en **Vercel**: `vercel.json` ya fija la región São Paulo (`gru1`).
 
 ## Ejecutar
 
