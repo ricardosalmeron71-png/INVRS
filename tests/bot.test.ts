@@ -68,3 +68,28 @@ describe("equity history", () => {
     expect(st.runs).toBe(8640);
   });
 });
+
+describe("uses the app's daily technical analysis", () => {
+  const daily = (dir: 1 | -1) =>
+    Array.from({ length: 400 }, (_, i) => {
+      const c = 100 * Math.exp(dir * i * 0.003) * (1 + 0.03 * Math.sin(i / 4));
+      return { time: i * 86400, open: c, high: c * 1.01, low: c * 0.99, close: c, volume: 1 };
+    });
+
+  it("blends daily and hourly scores and explains both", () => {
+    const { state, trades } = step(cfg, newState(10_000, 0), { "crypto:AAAUSDT": { ...md(up), daily: daily(1) } }, 1);
+    const a = state.analysis[0];
+    expect(a.daily).toBeGreaterThan(0);
+    expect(a.hourly).toBeGreaterThan(0);
+    expect(a.score).toBe(Math.round(0.5 * a.hourly! + 0.5 * a.daily!));
+    expect(a.reasons[0]).toMatch(/Análisis técnico diario/);
+    if (trades.length) expect(trades[0].reason).toMatch(/Análisis técnico diario/);
+  });
+
+  it("never buys when the daily analysis is bearish, even if the hourly chart looks great", () => {
+    const aggressive: BotConfig = { ...cfg, risk: "agresivo" };
+    const { state, trades } = step(aggressive, newState(10_000, 0), { "crypto:AAAUSDT": { ...md(up), daily: daily(-1) } }, 1);
+    expect(state.analysis[0].daily!).toBeLessThan(-12);
+    expect(trades).toHaveLength(0);
+  });
+});

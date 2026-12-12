@@ -40,7 +40,7 @@ export default function BotPage() {
             <Bot className="h-6 w-6 text-accent" /> Piloto automático
           </span>
         }
-        subtitle="Un bot analiza el mercado cada 30 segundos y compra y vende solo, con su propia cuenta demo de dinero ficticio. Funciona aunque cierres la app."
+        subtitle="Un bot analiza el mercado cada 30 segundos (velas de 1 h + el análisis técnico diario de la app) y compra y vende solo, con su propia cuenta demo de dinero ficticio. Funciona aunque cierres la app."
       />
       {user ? (
         <BotDashboard userId={user.id} />
@@ -398,13 +398,16 @@ function ScoreBar({ score }: { score: number }) {
   );
 }
 
+const sign = (n: number) => `${n > 0 ? "+" : ""}${n}`;
+
 function Thinking({ state, cfg }: { state: BotState; cfg: BotConfig }) {
   const P = PROFILES[cfg.risk];
   if (!state.analysis.length) return <p className="px-4 py-8 text-center text-sm text-muted">Esperando la primera revisión…</p>;
   return (
     <div>
       <p className="px-4 pt-3 text-xs text-muted">
-        Puntaje de −100 a +100 con velas de 1 hora. Compra arriba de <b>+{P.buyAt}</b>, vende abajo de <b>{P.sellAt}</b> o al tocar el stop / objetivo.
+        Puntaje de −100 a +100: mitad lectura de corto plazo (velas de 1 h) y mitad el análisis técnico diario de la app (el mismo de cada activo).
+        Compra arriba de <b>+{P.buyAt}</b> (nunca si el diario dice Venta), vende abajo de <b>{P.sellAt}</b> o al tocar el stop / objetivo.
       </p>
       <ul className="divide-y divide-line/60">
         {state.analysis.map((a) => (
@@ -415,12 +418,26 @@ function Thinking({ state, cfg }: { state: BotState; cfg: BotConfig }) {
               </Link>
               <div className="text-xs text-muted">{fmtPrice(a.price, a.currency)}</div>
             </div>
-            <div className="w-32">
+            <div className="w-40">
               <div className={cx("text-sm font-semibold", a.score >= P.buyAt ? "text-emerald-400" : a.score <= P.sellAt ? "text-rose-400" : "text-zinc-300")}>
                 {a.score > 0 ? "+" : ""}
                 {a.score} · {a.verdict}
               </div>
               <ScoreBar score={a.score} />
+              <div className="mt-1 text-[11px] text-muted">
+                1 h: {sign(a.hourly ?? a.score)}
+                {a.daily != null && (
+                  <>
+                    {" · "}Diario:{" "}
+                    <span className={a.daily > 12 ? "text-emerald-400" : a.daily < -12 ? "text-rose-400" : ""}>
+                      {sign(a.daily)} {a.dailyVerdict}
+                    </span>
+                  </>
+                )}
+              </div>
+              {a.daily != null && a.daily <= -12 && !state.positions[a.key] && (
+                <div className="mt-1 text-[11px] text-rose-400">No compra: el diario es bajista</div>
+              )}
               {!a.open && <div className="mt-1 text-[11px] text-amber-400">Mercado cerrado</div>}
               {state.positions[a.key] && <div className="mt-1 text-[11px] text-accent">En cartera</div>}
             </div>

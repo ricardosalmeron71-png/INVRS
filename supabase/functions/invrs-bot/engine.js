@@ -1,6 +1,16 @@
 // GENERATED from src/lib/bot/engine.ts by npm run bundle:bot. Do not edit.
 
 // src/lib/indicators.ts
+function sma(values, period) {
+  const out = new Array(values.length).fill(NaN);
+  let sum = 0;
+  for (let i = 0; i < values.length; i++) {
+    sum += values[i];
+    if (i >= period) sum -= values[i - period];
+    if (i >= period - 1) out[i] = sum / period;
+  }
+  return out;
+}
 function ema(values, period) {
   const out = new Array(values.length).fill(NaN);
   if (values.length < period) return out;
@@ -47,6 +57,24 @@ function macd(values, fast = 12, slow = 26, signal = 9) {
   const hist = line.map((v, i) => v - sig[i]);
   return { line, signal: sig, hist };
 }
+function stdev(values, period) {
+  const m = sma(values, period);
+  return values.map((_, i) => {
+    if (Number.isNaN(m[i])) return NaN;
+    let s = 0;
+    for (let j = i - period + 1; j <= i; j++) s += (values[j] - m[i]) ** 2;
+    return Math.sqrt(s / period);
+  });
+}
+function bollinger(values, period = 20, mult = 2) {
+  const mid = sma(values, period);
+  const sd = stdev(values, period);
+  return {
+    mid,
+    upper: mid.map((m, i) => m + mult * sd[i]),
+    lower: mid.map((m, i) => m - mult * sd[i])
+  };
+}
 function atr(high, low, close, period = 14) {
   const tr = close.map(
     (c, i) => i === 0 ? high[i] - low[i] : Math.max(high[i] - low[i], Math.abs(high[i] - close[i - 1]), Math.abs(low[i] - close[i - 1]))
@@ -60,6 +88,163 @@ function atr(high, low, close, period = 14) {
     out[i] = prev;
   }
   return out;
+}
+var last = (a) => {
+  for (let i = a.length - 1; i >= 0; i--) if (!Number.isNaN(a[i])) return a[i];
+  return NaN;
+};
+
+// src/lib/analytics.ts
+function returnsOf(values) {
+  const r = [];
+  for (let i = 1; i < values.length; i++) if (values[i - 1] > 0) r.push(values[i] / values[i - 1] - 1);
+  return r;
+}
+function maxDrawdown(values) {
+  let peak = -Infinity;
+  let mdd = 0;
+  for (const v of values) {
+    peak = Math.max(peak, v);
+    if (peak > 0) mdd = Math.min(mdd, v / peak - 1);
+  }
+  return mdd * 100;
+}
+function technicalSummary(daily, periodsPerYear = 252) {
+  if (daily.length < 30) return null;
+  const c = daily.map((d) => d.close);
+  const price = c[c.length - 1];
+  const s20 = last(sma(c, 20));
+  const s50 = last(sma(c, 50));
+  const s200 = last(sma(c, 200));
+  const r = last(rsi(c, 14));
+  const m = macd(c);
+  const mLine = last(m.line);
+  const mSig = last(m.signal);
+  const prevHist = m.hist[m.hist.length - 2];
+  const hist = m.hist[m.hist.length - 1];
+  const bb = bollinger(c, 20, 2);
+  const bbU = last(bb.upper);
+  const bbL = last(bb.lower);
+  const s50a = sma(c, 50);
+  const s200a = sma(c, 200);
+  const signals = [];
+  let score = 0;
+  const add = (s, w) => {
+    signals.push(s);
+    score += s.tone === "bull" ? w : s.tone === "bear" ? -w : 0;
+  };
+  if (!Number.isNaN(s200)) {
+    add(
+      {
+        name: "Tendencia largo plazo",
+        value: price > s200 ? "Sobre SMA 200" : "Bajo SMA 200",
+        tone: price > s200 ? "bull" : "bear",
+        detail: `Precio ${((price / s200 - 1) * 100).toFixed(1)}% vs. media de 200 d\xEDas.`
+      },
+      2
+    );
+    let cross = null;
+    for (let i = c.length - 20; i < c.length; i++) {
+      if (i < 1 || Number.isNaN(s200a[i - 1])) continue;
+      if (s50a[i - 1] <= s200a[i - 1] && s50a[i] > s200a[i]) cross = "golden";
+      if (s50a[i - 1] >= s200a[i - 1] && s50a[i] < s200a[i]) cross = "death";
+    }
+    add(
+      {
+        name: "Cruce de medias 50/200",
+        value: cross === "golden" ? "Cruce dorado reciente" : cross === "death" ? "Cruce de la muerte reciente" : s50 > s200 ? "SMA 50 > SMA 200" : "SMA 50 < SMA 200",
+        tone: cross === "golden" || !cross && s50 > s200 ? "bull" : "bear",
+        detail: "Cuando la media de 50 d\xEDas supera la de 200 se considera tendencia alcista."
+      },
+      cross ? 2 : 1
+    );
+  }
+  if (!Number.isNaN(s50)) {
+    add(
+      {
+        name: "Tendencia mediano plazo",
+        value: price > s50 ? "Sobre SMA 50" : "Bajo SMA 50",
+        tone: price > s50 ? "bull" : "bear",
+        detail: `Precio ${((price / s50 - 1) * 100).toFixed(1)}% vs. media de 50 d\xEDas.`
+      },
+      1
+    );
+  }
+  add(
+    {
+      name: "Corto plazo",
+      value: price > s20 ? "Sobre SMA 20" : "Bajo SMA 20",
+      tone: price > s20 ? "bull" : "bear",
+      detail: "Posici\xF3n del precio frente a la media de 20 d\xEDas."
+    },
+    1
+  );
+  add(
+    {
+      name: "RSI (14)",
+      value: r.toFixed(1),
+      tone: r < 30 ? "bull" : r > 70 ? "bear" : "neutral",
+      detail: r < 30 ? "Sobreventa: posible rebote." : r > 70 ? "Sobrecompra: posible correcci\xF3n." : "Zona neutral (30\u201370)."
+    },
+    2
+  );
+  add(
+    {
+      name: "MACD (12,26,9)",
+      value: prevHist < 0 && hist > 0 ? "Cruce alcista" : prevHist > 0 && hist < 0 ? "Cruce bajista" : mLine > mSig ? "Sobre se\xF1al" : "Bajo se\xF1al",
+      tone: mLine > mSig ? "bull" : "bear",
+      detail: "Momento: MACD por encima de su l\xEDnea de se\xF1al es alcista."
+    },
+    prevHist * hist < 0 ? 2 : 1
+  );
+  add(
+    {
+      name: "Bandas de Bollinger",
+      value: price > bbU ? "Sobre banda superior" : price < bbL ? "Bajo banda inferior" : "Dentro de bandas",
+      tone: price < bbL ? "bull" : price > bbU ? "bear" : "neutral",
+      detail: "Fuera de bandas indica extensi\xF3n del precio y posible reversi\xF3n a la media."
+    },
+    1
+  );
+  const ret = (n) => c.length > n ? (price / c[c.length - 1 - n] - 1) * 100 : null;
+  const daysPerMonth = periodsPerYear / 12;
+  const perf = [
+    { label: "1 semana", value: ret(Math.round(daysPerMonth / 4)) },
+    { label: "1 mes", value: ret(Math.round(daysPerMonth)) },
+    { label: "3 meses", value: ret(Math.round(daysPerMonth * 3)) },
+    { label: "6 meses", value: ret(Math.round(daysPerMonth * 6)) },
+    { label: "1 a\xF1o", value: ret(periodsPerYear) }
+  ];
+  const m3 = perf[2].value;
+  if (m3 != null)
+    add(
+      {
+        name: "Momento 3 meses",
+        value: `${m3 > 0 ? "+" : ""}${m3.toFixed(1)}%`,
+        tone: m3 > 3 ? "bull" : m3 < -3 ? "bear" : "neutral",
+        detail: "Rendimiento de los \xFAltimos 3 meses."
+      },
+      1
+    );
+  const rets = returnsOf(c.slice(-periodsPerYear));
+  const vol = (last(stdev(rets, Math.min(rets.length, periodsPerYear))) || 0) * Math.sqrt(periodsPerYear) * 100;
+  const yearC = c.slice(-periodsPerYear);
+  const high = Math.max(...daily.slice(-periodsPerYear).map((d) => d.high));
+  const maxW = signals.reduce((a, s) => a + (s.name === "RSI (14)" ? 2 : 1.5), 0);
+  const norm = Math.max(-100, Math.min(100, score / maxW * 100));
+  const verdict = norm > 40 ? "Compra fuerte" : norm > 12 ? "Compra" : norm < -40 ? "Venta fuerte" : norm < -12 ? "Venta" : "Neutral";
+  return {
+    signals,
+    score: norm,
+    verdict,
+    rsi: r,
+    sma50: s50,
+    sma200: s200,
+    volatility: vol,
+    maxDrawdown1y: maxDrawdown(yearC),
+    fromHigh: (price / high - 1) * 100,
+    perf
+  };
 }
 
 // src/lib/bot/engine.ts
@@ -174,6 +359,26 @@ function analyze(candles) {
   const reasons = why.sort((x, y) => Math.abs(y[0]) - Math.abs(x[0])).map(([, t]) => t);
   return { score, verdict, reasons, atr: a };
 }
+var verdictOf = (score) => score >= 50 ? "Compra fuerte" : score >= 25 ? "Compra" : score <= -50 ? "Venta fuerte" : score <= -25 ? "Venta" : "Neutral";
+function evaluate(d, source) {
+  const h = analyze(d.candles);
+  if (!h) return null;
+  const tech = d.daily && d.daily.length >= 30 ? technicalSummary(d.daily, source === "crypto" ? 365 : 252) : null;
+  if (!tech) return { ...h, hourly: h.score, blockBuy: false };
+  const daily = Math.round(tech.score);
+  const score = Math.max(-100, Math.min(100, Math.round(0.5 * h.score + 0.5 * daily)));
+  const dailySignals = tech.signals.filter((x) => x.tone !== "neutral").sort((a, b) => (b.tone === (daily >= 0 ? "bull" : "bear") ? 1 : 0) - (a.tone === (daily >= 0 ? "bull" : "bear") ? 1 : 0)).slice(0, 2).map((x) => `Diario \xB7 ${x.name}: ${x.value}`);
+  return {
+    score,
+    verdict: verdictOf(score),
+    reasons: [`An\xE1lisis t\xE9cnico diario: ${tech.verdict} (${daily > 0 ? "+" : ""}${daily})`, ...dailySignals, ...h.reasons.map((r) => `1 h \xB7 ${r}`)],
+    atr: h.atr,
+    hourly: h.score,
+    daily,
+    dailyVerdict: tech.verdict,
+    blockBuy: daily <= -12
+  };
+}
 function equityOf(st, data) {
   let v = st.cash;
   for (const p of Object.values(st.positions)) {
@@ -197,12 +402,24 @@ function step(cfg, prev, data, now = Date.now()) {
   for (const a of cfg.universe) {
     const d = data[a.key];
     if (!d) continue;
-    const r = analyze(d.candles);
+    const r = evaluate(d, a.source);
     scored.set(a.key, r);
-    if (r) analysis.push({ ...a, price: d.price, currency: d.currency, score: r.score, verdict: r.verdict, reasons: r.reasons.slice(0, 4), open: d.open });
+    if (r)
+      analysis.push({
+        ...a,
+        price: d.price,
+        currency: d.currency,
+        score: r.score,
+        verdict: r.verdict,
+        reasons: r.reasons.slice(0, 5),
+        open: d.open,
+        hourly: r.hourly,
+        daily: r.daily,
+        dailyVerdict: r.dailyVerdict
+      });
   }
   for (const p of Object.values(st.positions)) {
-    if (!scored.has(p.key) && data[p.key]) scored.set(p.key, analyze(data[p.key].candles));
+    if (!scored.has(p.key) && data[p.key]) scored.set(p.key, evaluate(data[p.key], p.source));
   }
   const sell = (p, d, reason, score) => {
     const value = p.qty * d.price * d.fx;
@@ -229,7 +446,7 @@ function step(cfg, prev, data, now = Date.now()) {
   }
   const equity = equityOf(st, data);
   const slots = cfg.maxPositions - Object.keys(st.positions).length;
-  const candidates = cfg.universe.filter((a) => !st.positions[a.key] && data[a.key]?.open && (scored.get(a.key)?.score ?? -999) >= P.buyAt).sort((x, y) => scored.get(y.key).score - scored.get(x.key).score).slice(0, Math.max(0, slots));
+  const candidates = cfg.universe.filter((a) => !st.positions[a.key] && data[a.key]?.open && (scored.get(a.key)?.score ?? -999) >= P.buyAt && !scored.get(a.key).blockBuy).sort((x, y) => scored.get(y.key).score - scored.get(x.key).score).slice(0, Math.max(0, slots));
   for (const a of candidates) {
     const d = data[a.key];
     const r = scored.get(a.key);
@@ -282,6 +499,7 @@ export {
   PROFILES,
   analyze,
   equityOf,
+  evaluate,
   newState,
   step
 };

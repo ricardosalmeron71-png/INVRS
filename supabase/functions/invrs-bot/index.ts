@@ -1,6 +1,7 @@
 // INVRS piloto automático: corre cada 30 s (pg_cron). Para cada usuario con el bot encendido lee su
 // configuración (botcfg:<perfil>), baja velas de 1 h y precio en vivo de cada activo, ejecuta un ciclo
-// del motor (engine.js, generado desde src/lib/bot/engine.ts) y guarda el estado (bot:<perfil>).
+// del motor (engine.js, generado desde src/lib/bot/engine.ts; combina velas de 1 h con el análisis
+// técnico diario de la app) y guarda el estado (bot:<perfil>).
 // Todo con dinero ficticio. Avisa por push cada compra/venta.
 //   POST (cron: x-cron-secret)            → todos los bots encendidos
 //   POST (usuario: Authorization Bearer)  → solo los bots de ese usuario, ahora mismo
@@ -21,7 +22,45 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
-interface MD { candles: { time: number; high: number; low: number; close: number }[]; price: number; currency: string; fx: number; open: boolean }
+interface Daily { time: number; open: number; high: number; low: number; close: number; volume: number }
+interface MD { candles: { time: number; high: number; low: number; close: number }[]; price: number; currency: string; fx: number; open: boolean; daily?: Daily[] }
+
+// Daily candles change slowly: keep them 15 min across invocations (the instance may stay warm).
+const dailyCache = new Map<string, { exp: number; value: Promise<Daily[] | null> }>();
+function cachedDaily(key: string, fn: () => Promise<Daily[] | null>) {
+  const hit = dailyCache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.value;
+  const value = fn().catch(() => null);
+  dailyCache.set(key, { exp: Date.now() + 15 * 60_000, value });
+  return value;
+}
+
+async function cryptoDaily(symbol: string): Promise<Daily[] | null> {
+  const r = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=1d&limit=400`);
+  if (!r.ok) return null;
+  const k: Any[] = await r.json();
+  return k.map((x) => ({ time: x[0] / 1000, open: +x[1], high: +x[2], low: +x[3], close: +x[4], volume: +x[5] }));
+}
+
+async function yahooDaily(symbol: string): Promise<Daily[] | null> {
+  const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=2y&interval=1d`, { headers: { "User-Agent": UA } });
+  if (!r.ok) return null;
+  const res = (await r.json())?.chart?.result?.[0];
+  const q = res?.indicators?.quote?.[0] ?? {};
+  const ts: number[] = res?.timestamp ?? [];
+  return ts
+    .map((t, i) => ({ time: t, open: q.open?.[i], high: q.high?.[i], low: q.low?.[i], close: q.close?.[i], volume: q.volume?.[i] ?? 0 }))
+    .filter((c) => c.close != null && c.high != null && c.low != null && c.open != null);
+}
+
+/** Make the last daily candle reflect the live price, like the app's asset page. */
+function withLive(daily: Daily[] | null, price: number): Daily[] | undefined {
+  if (!daily?.length) return undefined;
+  const out = daily.slice();
+  const l = out[out.length - 1];
+  out[out.length - 1] = { ...l, close: price, high: Math.max(l.high, price), low: Math.min(l.low, price) };
+  return out;
+}
 
 async function cryptoData(symbol: string): Promise<MD | null> {
   const r = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=1h&limit=300`);
@@ -29,7 +68,9 @@ async function cryptoData(symbol: string): Promise<MD | null> {
   const k: Any[] = await r.json();
   const candles = k.map((x) => ({ time: x[0] / 1000, high: +x[2], low: +x[3], close: +x[4] }));
   if (!candles.length) return null;
-  return { candles, price: candles[candles.length - 1].close, currency: "USD", fx: 1, open: true };
+  const price = candles[candles.length - 1].close;
+  const daily = withLive(await cachedDaily(`crypto:${symbol}`, () => cryptoDaily(symbol)), price);
+  return { candles, price, currency: "USD", fx: 1, open: true, daily };
 }
 
 const fxCache = new Map<string, number>();
@@ -64,7 +105,8 @@ async function yahooData(symbol: string): Promise<MD | null> {
   const open = !!reg && now >= reg.start && now <= reg.end;
   const fx = await fxToUsd(meta.currency ?? "USD");
   if (!fx) return null;
-  return { candles, price, currency: meta.currency ?? "USD", fx, open };
+  const daily = withLive(await cachedDaily(`yahoo:${symbol}`, () => yahooDaily(symbol)), price);
+  return { candles, price, currency: meta.currency ?? "USD", fx, open, daily };
 }
 
 const dataCache = new Map<string, Promise<MD | null>>();

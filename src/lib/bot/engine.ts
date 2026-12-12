@@ -7,10 +7,15 @@
  *  - Trend:      EMA 50 vs EMA 200, and price vs EMA 50.
  *  - Momentum:   MACD histogram (and fresh crosses), 24 h and 7-day change.
  *  - Strength:   RSI 14 (healthy 50–68 is good, >75 overheated, <30 oversold only counts in an uptrend).
+ *  - Plus the app's own daily technical analysis (the same "Análisis técnico" shown on every asset page:
+ *    SMA 20/50/200, golden/death cross, RSI, MACD, Bollinger, 3-month momentum). Final score =
+ *    50 % hourly + 50 % daily, and it never buys when the daily analysis says "Venta".
  *  - Score -100..100. Buys the best scores above the profile's threshold; exits on a low score,
  *    a stop loss, a take profit or a trailing stop. Position size = fixed risk per trade / stop distance (ATR).
  */
 import { atr, ema, macd, rsi } from "../indicators";
+import { technicalSummary } from "../analytics";
+import type { Candle } from "../types";
 
 export type RiskProfile = "conservador" | "moderado" | "agresivo";
 
@@ -69,6 +74,11 @@ export interface Analysis {
   verdict: string;
   reasons: string[];
   open: boolean;
+  /** Short-term score from hourly candles. */
+  hourly?: number;
+  /** The app's daily technical-analysis score and verdict. */
+  daily?: number;
+  dailyVerdict?: string;
 }
 
 export interface BotState {
@@ -92,6 +102,8 @@ export interface MarketData {
   fx: number;
   /** Market currently trading (stocks closed at night/weekends; crypto always open). */
   open: boolean;
+  /** Daily candles (~1–2 years) for the app's technical analysis. Optional. */
+  daily?: Candle[];
 }
 
 export const PROFILES: Record<
@@ -221,6 +233,46 @@ export function analyze(candles: MarketData["candles"]): { score: number; verdic
   return { score, verdict, reasons, atr: a };
 }
 
+const verdictOf = (score: number) =>
+  score >= 50 ? "Compra fuerte" : score >= 25 ? "Compra" : score <= -50 ? "Venta fuerte" : score <= -25 ? "Venta" : "Neutral";
+
+export interface Evaluation {
+  score: number;
+  verdict: string;
+  reasons: string[];
+  atr: number;
+  hourly: number;
+  daily?: number;
+  dailyVerdict?: string;
+  /** Daily analysis is bearish: never open a new position. */
+  blockBuy: boolean;
+}
+
+/** Combine the short-term hourly read with the app's daily technical analysis. */
+export function evaluate(d: MarketData, source: "crypto" | "yahoo"): Evaluation | null {
+  const h = analyze(d.candles);
+  if (!h) return null;
+  const tech = d.daily && d.daily.length >= 30 ? technicalSummary(d.daily, source === "crypto" ? 365 : 252) : null;
+  if (!tech) return { ...h, hourly: h.score, blockBuy: false };
+  const daily = Math.round(tech.score);
+  const score = Math.max(-100, Math.min(100, Math.round(0.5 * h.score + 0.5 * daily)));
+  const dailySignals = tech.signals
+    .filter((x) => x.tone !== "neutral")
+    .sort((a, b) => (b.tone === (daily >= 0 ? "bull" : "bear") ? 1 : 0) - (a.tone === (daily >= 0 ? "bull" : "bear") ? 1 : 0))
+    .slice(0, 2)
+    .map((x) => `Diario · ${x.name}: ${x.value}`);
+  return {
+    score,
+    verdict: verdictOf(score),
+    reasons: [`Análisis técnico diario: ${tech.verdict} (${daily > 0 ? "+" : ""}${daily})`, ...dailySignals, ...h.reasons.map((r) => `1 h · ${r}`)],
+    atr: h.atr,
+    hourly: h.score,
+    daily,
+    dailyVerdict: tech.verdict,
+    blockBuy: daily <= -12,
+  };
+}
+
 export function equityOf(st: BotState, data: Record<string, MarketData>) {
   let v = st.cash;
   for (const p of Object.values(st.positions)) {
@@ -244,18 +296,30 @@ export function step(cfg: BotConfig, prev: BotState, data: Record<string, Market
   const st: BotState = { ...prev, positions: { ...prev.positions }, trades: [...prev.trades] };
   const made: BotTrade[] = [];
   const analysis: Analysis[] = [];
-  const scored = new Map<string, ReturnType<typeof analyze>>();
+  const scored = new Map<string, Evaluation | null>();
 
   for (const a of cfg.universe) {
     const d = data[a.key];
     if (!d) continue;
-    const r = analyze(d.candles);
+    const r = evaluate(d, a.source);
     scored.set(a.key, r);
-    if (r) analysis.push({ ...a, price: d.price, currency: d.currency, score: r.score, verdict: r.verdict, reasons: r.reasons.slice(0, 4), open: d.open });
+    if (r)
+      analysis.push({
+        ...a,
+        price: d.price,
+        currency: d.currency,
+        score: r.score,
+        verdict: r.verdict,
+        reasons: r.reasons.slice(0, 5),
+        open: d.open,
+        hourly: r.hourly,
+        daily: r.daily,
+        dailyVerdict: r.dailyVerdict,
+      });
   }
   // Held assets outside the universe still need managing.
   for (const p of Object.values(st.positions)) {
-    if (!scored.has(p.key) && data[p.key]) scored.set(p.key, analyze(data[p.key].candles));
+    if (!scored.has(p.key) && data[p.key]) scored.set(p.key, evaluate(data[p.key], p.source));
   }
 
   const sell = (p: BotPosition, d: MarketData, reason: string, score: number) => {
@@ -288,7 +352,7 @@ export function step(cfg: BotConfig, prev: BotState, data: Record<string, Market
   const equity = equityOf(st, data);
   const slots = cfg.maxPositions - Object.keys(st.positions).length;
   const candidates = cfg.universe
-    .filter((a) => !st.positions[a.key] && data[a.key]?.open && (scored.get(a.key)?.score ?? -999) >= P.buyAt)
+    .filter((a) => !st.positions[a.key] && data[a.key]?.open && (scored.get(a.key)?.score ?? -999) >= P.buyAt && !scored.get(a.key)!.blockBuy)
     .sort((x, y) => scored.get(y.key)!.score - scored.get(x.key)!.score)
     .slice(0, Math.max(0, slots));
   for (const a of candidates) {
