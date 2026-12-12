@@ -18,6 +18,7 @@ Funciona en computadora y celular (se puede instalar como app desde el navegador
 | `/portafolio` | Valor total (también en MXN), ganancia total/hoy, P/L realizado y no realizado, comisiones, gráfico de valor, **comparación vs. S&P 500 y Bitcoin**, gráfico de caídas, posiciones, distribución por activo y por mercado, **métricas de riesgo** (CAGR, volatilidad, Sharpe, Sortino, máxima caída…), estadísticas de operaciones (tasa de acierto, factor de beneficio…) y diversificación |
 | `/ordenes` | Órdenes pendientes (límite, stop, take profit / stop loss) e historial completo exportable a CSV |
 | `/backtest` | **"¿Qué pasaría si…?"**: invierte X en cualquier activo desde una fecha con 4 estrategias (comprar y mantener, DCA mensual, cruce de medias, RSI) contra comprar y mantener y el S&P 500. **Comparador** de hasta 6 activos |
+| `/bot` | **Piloto automático**: un bot compra y vende solo cada 30 s, con su propia cuenta demo (dinero ficticio), aunque la app esté cerrada. Perfil de riesgo, activos permitidos, stop loss / objetivo / stop de seguimiento, "qué piensa ahora" con el puntaje y razones de cada activo, y bitácora explicada |
 | `/binance` | **Tu cuenta real de Binance (solo lectura)**: saldo total en USD y MXN, Spot + Funding + Earn, precio promedio de compra y ganancia por moneda, valor de los últimos 30 días, operaciones, depósitos/retiros y órdenes abiertas |
 | `/noticias` | Noticias por sección (EE. UU., cripto, México, tecnología, materias primas, divisas) y de tus activos |
 | `/seguimiento` | Watchlist y alertas de precio (con notificaciones del navegador) |
@@ -107,6 +108,7 @@ tests/                      Pruebas unitarias (vitest)
 - La URL y la clave publicable de Supabase están en `src/lib/supabase.ts` (son públicas por diseño) y se pueden reemplazar con `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
 - Las claves de Binance **nunca** se suben: se quedan en cada dispositivo.
 - **Notificaciones push** (`supabase/functions/invrs-push`): cada minuto `pg_cron` llama a la función, que lee las alertas y órdenes pendientes de los usuarios con dispositivos suscritos, consulta precios (Binance y Yahoo) y manda Web Push (VAPID) aunque la app esté cerrada. En iPhone requiere instalar la app en la pantalla de inicio (iOS 16.4+). Las órdenes se *avisan* desde el servidor pero se *ejecutan* en el demo al abrir la app.
+- **Piloto automático** (`src/lib/bot/engine.ts`, función pura con pruebas): puntaje −100…+100 por activo con velas de 1 h (tendencia EMA 50/200, MACD, RSI, momento 24 h / 7 días); compra los mejores puntajes, tamaño por riesgo fijo / ATR, sale por stop, objetivo, stop de seguimiento o señales bajistas. `npm run bundle:bot` lo empaqueta para la función `supabase/functions/invrs-bot`, que `pg_cron` ejecuta cada 30 s.
 - Esquema SQL de referencia en `supabase/migrations/`.
 
 ## Aviso

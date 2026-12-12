@@ -83,7 +83,7 @@ export function Button({ children, variant = "primary", className, ...p }: React
     danger: "border border-rose-900 bg-rose-950/40 text-rose-300 hover:bg-rose-900/40",
   }[variant];
   return (
-    <button {...p} className={cx("rounded-lg px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40", v, className)}>
+    <button {...p} className={cx("inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40", v, className)}>
       {children}
     </button>
   );

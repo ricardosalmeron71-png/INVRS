@@ -47,3 +47,10 @@ revoke all on public.invrs_push_sent from anon, authenticated;
 -- public.call_edge_function() helper (Vault: project_url, cron_secret).
 select cron.schedule('invrs-push', '* * * * *',
   $$ select public.call_edge_function('invrs-push') where exists (select 1 from public.invrs_push_subscriptions) $$);
+
+-- Autopilot (piloto automático): every 30 s, only while some bot is enabled.
+-- Config lives in invrs_user_state key 'botcfg:<profile>' (written by the app),
+-- state in 'bot:<profile>' (written by the invrs-bot edge function).
+create index if not exists invrs_user_state_key_idx on public.invrs_user_state (key text_pattern_ops);
+select cron.schedule('invrs-bot', '30 seconds',
+  $$ select public.call_edge_function('invrs-bot') where exists (select 1 from public.invrs_user_state where key like 'botcfg:%' and (value->>'enabled')::boolean) $$);
