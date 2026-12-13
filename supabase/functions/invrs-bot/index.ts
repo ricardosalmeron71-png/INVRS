@@ -7,7 +7,7 @@
 //   POST (usuario: Authorization Bearer)  → solo los bots de ese usuario, ahora mismo
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
-import { DEFAULT_CONFIG, newState, step } from "./engine.js";
+import { ALL_CRYPTO_LIMIT, DEFAULT_CONFIG, newState, step, tradableCrypto } from "./engine.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -109,6 +109,28 @@ async function yahooData(symbol: string): Promise<MD | null> {
   return { candles, price, currency: meta.currency ?? "USD", fx, open, daily };
 }
 
+// "Todas las cripto": the most traded USDT pairs on Binance, refreshed every 10 min.
+let topCache: { exp: number; value: Promise<Any[]> } | null = null;
+function topCrypto(): Promise<Any[]> {
+  if (topCache && topCache.exp > Date.now()) return topCache.value;
+  const value = fetch("https://data-api.binance.vision/api/v3/ticker/24hr?type=MINI")
+    .then((r) => (r.ok ? r.json() : []))
+    .then((rows: Any[]) =>
+      rows
+        // price barely moves in 24 h = a stablecoin we don't know by name
+        .filter((t) => tradableCrypto(t.symbol) && +t.quoteVolume > 0 && (+t.highPrice - +t.lowPrice) / +t.lastPrice > 0.004)
+        .sort((a, b) => +b.quoteVolume - +a.quoteVolume)
+        .slice(0, ALL_CRYPTO_LIMIT)
+        .map((t) => ({ key: `crypto:${t.symbol}`, source: "crypto", symbol: t.symbol, name: t.symbol.replace(/USDT$/, "") })),
+    )
+    .catch(() => []);
+  value.then((list) => {
+    if (!list.length) topCache = null; // retry next run instead of waiting 10 min
+  });
+  topCache = { exp: Date.now() + 10 * 60_000, value };
+  return value;
+}
+
 const dataCache = new Map<string, Promise<MD | null>>();
 function marketData(key: string): Promise<MD | null> {
   if (!dataCache.has(key)) {
@@ -177,6 +199,10 @@ async function runBots(d: DB, onlyUser?: string) {
     try {
       const profile = String(c.key).slice("botcfg:".length);
       const cfg = { ...DEFAULT_CONFIG, ...c.value, universe: (c.value.universe ?? DEFAULT_CONFIG.universe).slice(0, 30) };
+      if (cfg.allCrypto) {
+        const seen = new Set(cfg.universe.map((a: Any) => a.key));
+        cfg.universe = [...cfg.universe, ...(await topCrypto()).filter((a) => !seen.has(a.key))];
+      }
       const prev = stateOf.get(`${c.user_id}|bot:${profile}`) ?? newState(cfg.startCash);
       if (onlyUser && Date.now() - (prev.lastRun ?? 0) < 10_000) continue; // avoid double runs
       const keys = [...new Set([...cfg.universe.map((a: Any) => a.key), ...Object.keys(prev.positions ?? {})])];

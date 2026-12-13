@@ -248,6 +248,13 @@ function technicalSummary(daily, periodsPerYear = 252) {
 }
 
 // src/lib/bot/engine.ts
+var ALL_CRYPTO_LIMIT = 100;
+function tradableCrypto(symbol) {
+  if (!/^[A-Z0-9]+USDT$/.test(symbol)) return false;
+  const base = symbol.slice(0, -4);
+  if (/(UP|DOWN|BULL|BEAR)$/.test(base) && base.length > 4) return false;
+  return !["USDC", "FDUSD", "TUSD", "DAI", "USDP", "BUSD", "USDE", "PYUSD", "RLUSD", "USD1", "XUSD", "EUR", "EURI", "AEUR", "GBP", "TRY", "BRL", "PAXG", "WBTC", "WBETH", "BFUSD", "USDS", "RWUSD", "U"].includes(base);
+}
 var PROFILES = {
   conservador: {
     label: "Conservador",
@@ -360,13 +367,18 @@ function analyze(candles) {
   return { score, verdict, reasons, atr: a };
 }
 var verdictOf = (score) => score >= 50 ? "Compra fuerte" : score >= 25 ? "Compra" : score <= -50 ? "Venta fuerte" : score <= -25 ? "Venta" : "Neutral";
-function evaluate(d, source) {
+var ACTIVE = { hourlyWeight: 0.7, buyAtDelta: 25, minBuyAt: 5, riskFactor: 0.5 };
+function rulesOf(cfg) {
+  const P = PROFILES[cfg.risk] ?? PROFILES.moderado;
+  return cfg.active ? { ...P, buyAt: Math.max(ACTIVE.minBuyAt, P.buyAt - ACTIVE.buyAtDelta), riskPct: P.riskPct * ACTIVE.riskFactor, dailyVeto: false } : { ...P, dailyVeto: true };
+}
+function evaluate(d, source, active = false) {
   const h = analyze(d.candles);
   if (!h) return null;
   const tech = d.daily && d.daily.length >= 30 ? technicalSummary(d.daily, source === "crypto" ? 365 : 252) : null;
   if (!tech) return { ...h, hourly: h.score, blockBuy: false };
   const daily = Math.round(tech.score);
-  const score = Math.max(-100, Math.min(100, Math.round(0.5 * h.score + 0.5 * daily)));
+  const score = Math.max(-100, Math.min(100, Math.round((active ? ACTIVE.hourlyWeight : 0.5) * h.score + (active ? 1 - ACTIVE.hourlyWeight : 0.5) * daily)));
   const dailySignals = tech.signals.filter((x) => x.tone !== "neutral").sort((a, b) => (b.tone === (daily >= 0 ? "bull" : "bear") ? 1 : 0) - (a.tone === (daily >= 0 ? "bull" : "bear") ? 1 : 0)).slice(0, 2).map((x) => `Diario \xB7 ${x.name}: ${x.value}`);
   return {
     score,
@@ -376,7 +388,7 @@ function evaluate(d, source) {
     hourly: h.score,
     daily,
     dailyVerdict: tech.verdict,
-    blockBuy: daily <= -12
+    blockBuy: !active && daily <= -12
   };
 }
 function equityOf(st, data) {
@@ -394,7 +406,7 @@ function compress(points, now) {
   return [...buckets.values()].sort((x, y) => x.t - y.t).slice(-2e3);
 }
 function step(cfg, prev, data, now = Date.now()) {
-  const P = PROFILES[cfg.risk] ?? PROFILES.moderado;
+  const P = rulesOf(cfg);
   const st = { ...prev, positions: { ...prev.positions }, trades: [...prev.trades] };
   const made = [];
   const analysis = [];
@@ -402,7 +414,7 @@ function step(cfg, prev, data, now = Date.now()) {
   for (const a of cfg.universe) {
     const d = data[a.key];
     if (!d) continue;
-    const r = evaluate(d, a.source);
+    const r = evaluate(d, a.source, !!cfg.active);
     scored.set(a.key, r);
     if (r)
       analysis.push({
@@ -419,7 +431,7 @@ function step(cfg, prev, data, now = Date.now()) {
       });
   }
   for (const p of Object.values(st.positions)) {
-    if (!scored.has(p.key) && data[p.key]) scored.set(p.key, evaluate(data[p.key], p.source));
+    if (!scored.has(p.key) && data[p.key]) scored.set(p.key, evaluate(data[p.key], p.source, !!cfg.active));
   }
   const sell = (p, d, reason, score) => {
     const value = p.qty * d.price * d.fx;
@@ -494,6 +506,8 @@ function step(cfg, prev, data, now = Date.now()) {
   return { state: st, trades: made };
 }
 export {
+  ACTIVE,
+  ALL_CRYPTO_LIMIT,
   DEFAULT_CONFIG,
   DEFAULT_UNIVERSE,
   PROFILES,
@@ -501,5 +515,7 @@ export {
   equityOf,
   evaluate,
   newState,
-  step
+  rulesOf,
+  step,
+  tradableCrypto
 };

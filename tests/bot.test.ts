@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyze, DEFAULT_CONFIG, newState, step, type BotConfig, type MarketData } from "@/lib/bot/engine";
+import { analyze, DEFAULT_CONFIG, newState, PROFILES, rulesOf, step, tradableCrypto, type BotConfig, type MarketData } from "@/lib/bot/engine";
 
 const series = (n: number, f: (i: number) => number) =>
   Array.from({ length: n }, (_, i) => {
@@ -91,5 +91,26 @@ describe("uses the app's daily technical analysis", () => {
     const { state, trades } = step(aggressive, newState(10_000, 0), { "crypto:AAAUSDT": { ...md(up), daily: daily(-1) } }, 1);
     expect(state.analysis[0].daily!).toBeLessThan(-12);
     expect(trades).toHaveLength(0);
+  });
+
+  it("más activo: weighs the short term more, has no daily veto and risks half as much", () => {
+    const busy: BotConfig = { ...cfg, risk: "agresivo", active: true };
+    expect(rulesOf(busy).buyAt).toBe(5);
+    expect(rulesOf(busy).riskPct).toBe(PROFILES.agresivo.riskPct / 2);
+    expect(rulesOf({ risk: "conservador", active: true }).buyAt).toBe(25);
+    const { state, trades } = step(busy, newState(10_000, 0), { "crypto:AAAUSDT": { ...md(up), daily: daily(-1) } }, 1);
+    const a = state.analysis[0];
+    expect(a.score).toBe(Math.round(0.7 * a.hourly! + 0.3 * a.daily!));
+    expect(a.score).toBeGreaterThanOrEqual(5);
+    expect(trades).toHaveLength(1);
+    // Same market in normal mode: vetoed by the daily analysis.
+    expect(step({ ...busy, active: false }, newState(10_000, 0), { "crypto:AAAUSDT": { ...md(up), daily: daily(-1) } }, 1).trades).toHaveLength(0);
+  });
+});
+
+describe("todas las cripto", () => {
+  it("skips stablecoins, fiat and leveraged tokens", () => {
+    for (const s of ["BTCUSDT", "PEPEUSDT", "SUIUSDT"]) expect(tradableCrypto(s)).toBe(true);
+    for (const s of ["USDCUSDT", "FDUSDUSDT", "EURUSDT", "BTCUPUSDT", "ETHDOWNUSDT", "BTCUSDC", "USD1USDT"]) expect(tradableCrypto(s)).toBe(false);
   });
 });

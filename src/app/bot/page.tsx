@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Bot, Pause, Play, RefreshCw, RotateCcw, Settings2 } from "lucide-react";
-import { DEFAULT_CONFIG, DEFAULT_UNIVERSE, PROFILES, type BotAsset, type BotConfig, type BotState, type RiskProfile } from "@/lib/bot/engine";
+import { ACTIVE, ALL_CRYPTO_LIMIT, DEFAULT_CONFIG, DEFAULT_UNIVERSE, PROFILES, rulesOf, type BotAsset, type BotConfig, type BotState, type RiskProfile } from "@/lib/bot/engine";
 import { STATE_TABLE, supabase, SUPABASE_URL } from "@/lib/supabase";
 import { getActiveProfile } from "@/lib/storage";
 import { useCloud } from "@/store/cloud";
@@ -149,7 +149,8 @@ function StatusBar({ cfg, state, busy, onToggle, onEdit, onRefresh }: { cfg: Bot
         <div className="min-w-[12rem] flex-1">
           <div className="font-semibold">{cfg.enabled ? "Operando solo" : "En pausa"}</div>
           <div className="text-xs text-muted">
-            Perfil {PROFILES[cfg.risk].label} · {cfg.universe.length} activos · máx. {cfg.maxPositions} posiciones
+            Perfil {PROFILES[cfg.risk].label}
+            {cfg.active ? " · modo más activo" : ""} · {cfg.allCrypto ? `todas las cripto (top ${ALL_CRYPTO_LIMIT}) + ${cfg.universe.filter((a) => a.source !== "crypto").length} acciones` : `${cfg.universe.length} activos`} · máx. {cfg.maxPositions} posiciones
             {state?.lastRun ? ` · última revisión ${timeAgo(state.lastRun)}` : ""}
           </div>
         </div>
@@ -191,7 +192,9 @@ function ConfigCard({ cfg, busy, onSave }: { cfg: BotConfig; busy: boolean; onSa
   const [cash, setCash] = useState(String(cfg.startCash));
   const [maxPos, setMaxPos] = useState(String(cfg.maxPositions));
   const [universe, setUniverse] = useState<BotAsset[]>(cfg.universe);
+  const [allCrypto, setAllCrypto] = useState(!!cfg.allCrypto);
   const [notify, setNotify] = useState(cfg.notify !== false);
+  const [active, setActive] = useState(!!cfg.active);
   const startCash = Math.max(100, Number(cash) || 10_000);
 
   return (
@@ -202,6 +205,28 @@ function ConfigCard({ cfg, busy, onSave }: { cfg: BotConfig; busy: boolean; onSa
             <div className="mb-1 text-xs text-muted">Perfil de riesgo</div>
             <Segmented value={risk} onChange={(v) => setRisk(v as RiskProfile)} options={(Object.keys(PROFILES) as RiskProfile[]).map((k) => ({ value: k, label: PROFILES[k].label }))} />
             <p className="mt-2 text-xs text-muted">{PROFILES[risk].desc}</p>
+          </div>
+          <div>
+            <div className="mb-1 text-xs text-muted">Ritmo</div>
+            <Segmented
+              value={active ? "activo" : "normal"}
+              onChange={(v) => setActive(v === "activo")}
+              options={[
+                { value: "normal", label: "Normal (prudente)" },
+                { value: "activo", label: "Más activo" },
+              ]}
+            />
+            <p className="mt-2 text-xs text-muted">
+              {active ? (
+                <>
+                  Compra desde <b>+{rulesOf({ risk, active: true }).buyAt}</b> (en vez de +{PROFILES[risk].buyAt}), pesa más el corto plazo ({ACTIVE.hourlyWeight * 100} % velas de 1 h,{" "}
+                  {Math.round((1 - ACTIVE.hourlyWeight) * 100)} % diario) y puede comprar aunque el análisis diario diga Venta. Para compensar, arriesga la mitad por operación.{" "}
+                  <span className="text-amber-400">Opera más seguido, también contra la tendencia: espera más pérdidas pequeñas.</span>
+                </>
+              ) : (
+                <>Solo compra cuando el corto plazo y el análisis diario coinciden (50 % / 50 %) y nunca si el diario dice Venta. Opera poco, pero con más convicción.</>
+              )}
+            </p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs text-muted">
@@ -219,6 +244,16 @@ function ConfigCard({ cfg, busy, onSave }: { cfg: BotConfig; busy: boolean; onSa
         </div>
         <div>
           <div className="mb-1 text-xs text-muted">¿En qué puede invertir?</div>
+          <label className="mb-3 flex items-start gap-2 rounded-lg border border-line bg-panel-2 p-3 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={allCrypto} onChange={(e) => setAllCrypto(e.target.checked)} />
+            <span>
+              Revisar <b>todas las cripto</b>
+              <span className="block text-xs text-muted">
+                Las {ALL_CRYPTO_LIMIT} con más volumen en Binance (sin stablecoins). La lista se actualiza sola cada 10 minutos, así que entran las que se empiezan a mover.
+                Se suman a lo que elijas abajo.
+              </span>
+            </span>
+          </label>
           <div className="mb-2 flex flex-wrap gap-1.5">
             {PRESETS.map((p) => (
               <button
@@ -246,10 +281,10 @@ function ConfigCard({ cfg, busy, onSave }: { cfg: BotConfig; busy: boolean; onSa
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-2">
         <Button
-          disabled={busy || !universe.length}
+          disabled={busy || (!universe.length && !allCrypto)}
           onClick={() =>
             onSave(
-              { ...cfg, enabled: true, risk, startCash, maxPositions: Math.min(15, Math.max(1, Math.round(Number(maxPos) || 6))), universe, notify },
+              { ...cfg, enabled: true, risk, startCash, maxPositions: Math.min(15, Math.max(1, Math.round(Number(maxPos) || 6))), universe, notify, active, allCrypto },
               startCash !== cfg.startCash,
             )
           }
@@ -401,13 +436,16 @@ function ScoreBar({ score }: { score: number }) {
 const sign = (n: number) => `${n > 0 ? "+" : ""}${n}`;
 
 function Thinking({ state, cfg }: { state: BotState; cfg: BotConfig }) {
-  const P = PROFILES[cfg.risk];
+  const P = rulesOf(cfg);
   if (!state.analysis.length) return <p className="px-4 py-8 text-center text-sm text-muted">Esperando la primera revisión…</p>;
   return (
     <div>
       <p className="px-4 pt-3 text-xs text-muted">
-        Puntaje de −100 a +100: mitad lectura de corto plazo (velas de 1 h) y mitad el análisis técnico diario de la app (el mismo de cada activo).
-        Compra arriba de <b>+{P.buyAt}</b> (nunca si el diario dice Venta), vende abajo de <b>{P.sellAt}</b> o al tocar el stop / objetivo.
+        {cfg.active
+          ? `Modo más activo · puntaje de −100 a +100: ${ACTIVE.hourlyWeight * 100} % corto plazo (velas de 1 h) y ${Math.round((1 - ACTIVE.hourlyWeight) * 100)} % el análisis técnico diario de la app. `
+          : "Puntaje de −100 a +100: mitad corto plazo (velas de 1 h) y mitad el análisis técnico diario de la app (el mismo de cada activo). "}
+        Compra arriba de <b>+{P.buyAt}</b>
+        {P.dailyVeto ? " (nunca si el diario dice Venta)" : ""}, vende abajo de <b>{P.sellAt}</b> o al tocar el stop / objetivo.
       </p>
       <ul className="divide-y divide-line/60">
         {state.analysis.map((a) => (
@@ -435,7 +473,7 @@ function Thinking({ state, cfg }: { state: BotState; cfg: BotConfig }) {
                   </>
                 )}
               </div>
-              {a.daily != null && a.daily <= -12 && !state.positions[a.key] && (
+              {P.dailyVeto && a.daily != null && a.daily <= -12 && !state.positions[a.key] && (
                 <div className="mt-1 text-[11px] text-rose-400">No compra: el diario es bajista</div>
               )}
               {!a.open && <div className="mt-1 text-[11px] text-amber-400">Mercado cerrado</div>}

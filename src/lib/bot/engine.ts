@@ -1,6 +1,6 @@
 /**
  * INVRS autopilot ("piloto automático"): a rules-based trading engine that runs on the server every
- * 15 minutes against a separate DEMO account (fictitious money). Pure functions, no I/O: the same
+ * 30 seconds against a separate DEMO account (fictitious money). Pure functions, no I/O: the same
  * file is unit-tested here and bundled into the Supabase edge function (`npm run bundle:bot`).
  *
  * How it decides, per asset (hourly candles):
@@ -10,6 +10,8 @@
  *  - Plus the app's own daily technical analysis (the same "Análisis técnico" shown on every asset page:
  *    SMA 20/50/200, golden/death cross, RSI, MACD, Bollinger, 3-month momentum). Final score =
  *    50 % hourly + 50 % daily, and it never buys when the daily analysis says "Venta".
+ *  - "Más activo" mode (cfg.active): 70 % hourly + 30 % daily, buy threshold 25 points lower, no daily
+ *    veto, half the risk per trade. Trades more often, including against the daily trend.
  *  - Score -100..100. Buys the best scores above the profile's threshold; exits on a low score,
  *    a stop loss, a take profit or a trailing stop. Position size = fixed risk per trade / stop distance (ATR).
  */
@@ -35,6 +37,20 @@ export interface BotConfig {
   universe: BotAsset[];
   /** Push notification on every bot trade (default true). */
   notify?: boolean;
+  /** "Más activo": trades more often (see ACTIVE). */
+  active?: boolean;
+  /** Also scan every liquid crypto on Binance (top ALL_CRYPTO_LIMIT USDT pairs by 24 h volume, refreshed by the server). */
+  allCrypto?: boolean;
+}
+
+export const ALL_CRYPTO_LIMIT = 100;
+
+/** Stablecoins, fiat and leveraged tokens: never worth trading on signals. */
+export function tradableCrypto(symbol: string) {
+  if (!/^[A-Z0-9]+USDT$/.test(symbol)) return false;
+  const base = symbol.slice(0, -4);
+  if (/(UP|DOWN|BULL|BEAR)$/.test(base) && base.length > 4) return false;
+  return !["USDC", "FDUSD", "TUSD", "DAI", "USDP", "BUSD", "USDE", "PYUSD", "RLUSD", "USD1", "XUSD", "EUR", "EURI", "AEUR", "GBP", "TRY", "BRL", "PAXG", "WBTC", "WBETH", "BFUSD", "USDS", "RWUSD", "U"].includes(base);
 }
 
 export interface BotPosition extends BotAsset {
@@ -249,13 +265,24 @@ export interface Evaluation {
 }
 
 /** Combine the short-term hourly read with the app's daily technical analysis. */
-export function evaluate(d: MarketData, source: "crypto" | "yahoo"): Evaluation | null {
+/** Tweaks for the "más activo" mode. */
+export const ACTIVE = { hourlyWeight: 0.7, buyAtDelta: 25, minBuyAt: 5, riskFactor: 0.5 };
+
+/** Buy threshold and risk per trade, after the "más activo" mode. */
+export function rulesOf(cfg: Pick<BotConfig, "risk" | "active">) {
+  const P = PROFILES[cfg.risk] ?? PROFILES.moderado;
+  return cfg.active
+    ? { ...P, buyAt: Math.max(ACTIVE.minBuyAt, P.buyAt - ACTIVE.buyAtDelta), riskPct: P.riskPct * ACTIVE.riskFactor, dailyVeto: false }
+    : { ...P, dailyVeto: true };
+}
+
+export function evaluate(d: MarketData, source: "crypto" | "yahoo", active = false): Evaluation | null {
   const h = analyze(d.candles);
   if (!h) return null;
   const tech = d.daily && d.daily.length >= 30 ? technicalSummary(d.daily, source === "crypto" ? 365 : 252) : null;
   if (!tech) return { ...h, hourly: h.score, blockBuy: false };
   const daily = Math.round(tech.score);
-  const score = Math.max(-100, Math.min(100, Math.round(0.5 * h.score + 0.5 * daily)));
+  const score = Math.max(-100, Math.min(100, Math.round((active ? ACTIVE.hourlyWeight : 0.5) * h.score + (active ? 1 - ACTIVE.hourlyWeight : 0.5) * daily)));
   const dailySignals = tech.signals
     .filter((x) => x.tone !== "neutral")
     .sort((a, b) => (b.tone === (daily >= 0 ? "bull" : "bear") ? 1 : 0) - (a.tone === (daily >= 0 ? "bull" : "bear") ? 1 : 0))
@@ -269,7 +296,7 @@ export function evaluate(d: MarketData, source: "crypto" | "yahoo"): Evaluation 
     hourly: h.score,
     daily,
     dailyVerdict: tech.verdict,
-    blockBuy: daily <= -12,
+    blockBuy: !active && daily <= -12,
   };
 }
 
@@ -292,7 +319,7 @@ function compress(points: { t: number; v: number }[], now: number) {
 
 /** One autopilot cycle. Returns the new state and the trades made in this cycle. */
 export function step(cfg: BotConfig, prev: BotState, data: Record<string, MarketData>, now = Date.now()): { state: BotState; trades: BotTrade[] } {
-  const P = PROFILES[cfg.risk] ?? PROFILES.moderado;
+  const P = rulesOf(cfg);
   const st: BotState = { ...prev, positions: { ...prev.positions }, trades: [...prev.trades] };
   const made: BotTrade[] = [];
   const analysis: Analysis[] = [];
@@ -301,7 +328,7 @@ export function step(cfg: BotConfig, prev: BotState, data: Record<string, Market
   for (const a of cfg.universe) {
     const d = data[a.key];
     if (!d) continue;
-    const r = evaluate(d, a.source);
+    const r = evaluate(d, a.source, !!cfg.active);
     scored.set(a.key, r);
     if (r)
       analysis.push({
@@ -319,7 +346,7 @@ export function step(cfg: BotConfig, prev: BotState, data: Record<string, Market
   }
   // Held assets outside the universe still need managing.
   for (const p of Object.values(st.positions)) {
-    if (!scored.has(p.key) && data[p.key]) scored.set(p.key, evaluate(data[p.key], p.source));
+    if (!scored.has(p.key) && data[p.key]) scored.set(p.key, evaluate(data[p.key], p.source, !!cfg.active));
   }
 
   const sell = (p: BotPosition, d: MarketData, reason: string, score: number) => {
